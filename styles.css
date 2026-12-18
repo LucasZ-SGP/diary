@@ -245,6 +245,7 @@ body {
 .prose pre code { background: none; padding: 0; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .prose a { color: var(--accent); }
+.prose .mention { color: var(--accent); font-family: var(--sans); font-size: .9em; font-weight: 600; }
 
 .entry-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 

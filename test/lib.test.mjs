@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   localDate, monthOf, weekday, monthLabel, upsertEntry, removeEntry, parseTags,
-  wordCount, commentState, utf8ToBase64, base64ToUtf8, renderMarkdown, compareEntries,
+  wordCount, commentState, wantsComment, utf8ToBase64, base64ToUtf8, renderMarkdown, compareEntries,
 } from '../lib.js';
 
 test('localDate uses local fields, not UTC', () => {
@@ -42,16 +42,32 @@ test('wordCount counts CJK characters and Latin words', () => {
   assert.equal(wordCount('hello world'), 2);
 });
 
-test('commentState', () => {
-  const e = { body: '内容', aiComment: true, commentRequest: 0 };
+test('commentState: only entries that mention @claude get a comment', () => {
+  const e = { body: '内容 @claude 你怎么看', aiComment: true, commentRequest: 0 };
+  assert.equal(commentState({ ...e, body: '只是保存' }, null), 'off');
   assert.equal(commentState({ ...e, aiComment: false }, null), 'off');
-  assert.equal(commentState({ ...e, body: '  ' }, null), 'empty');
+  assert.equal(commentState({ ...e, body: '  ' }, null), 'off');
   assert.equal(commentState(e, null), 'pending');
   assert.equal(commentState(e, { request: 0 }), 'ready');
   assert.equal(commentState({ ...e, commentRequest: 2 }, { request: 1 }), 'pending');
   assert.equal(commentState({ ...e, commentRequest: 2 }, { request: 2 }), 'ready');
-  // Entries written before the field existed count as request 0.
-  assert.equal(commentState({ body: 'x' }, { text: 'y' }), 'ready');
+  // A comment left over from before the @claude was removed is not shown.
+  assert.equal(commentState({ ...e, body: '改掉了' }, { request: 0 }), 'off');
+  // Entries written before the fields existed count as allowed, request 0.
+  assert.equal(commentState({ body: '@claude' }, { text: 'y' }), 'ready');
+});
+
+test('wantsComment matches @Claude, full-width ＠ and the title', () => {
+  assert.ok(wantsComment({ body: '@Claude 看看' }));
+  assert.ok(wantsComment({ body: '＠claude' }));
+  assert.ok(wantsComment({ title: '问 @claude', body: '正文' }));
+  assert.ok(!wantsComment({ body: '@claudette 不是' }));
+  assert.ok(!wantsComment({ body: '没有提到' }));
+});
+
+test('@claude is highlighted, but not inside code', () => {
+  assert.match(renderMarkdown('问 @claude 一下'), /<span class="mention">@claude<\/span>/);
+  assert.match(renderMarkdown('`@claude`'), /<code>@claude<\/code>/);
 });
 
 test('base64 round-trips Chinese and emoji', () => {

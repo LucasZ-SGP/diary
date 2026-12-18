@@ -74,14 +74,23 @@ export function wordCount(text) {
   return cjk + words;
 }
 
+// Saving is just saving. An entry asks for a comment only by mentioning
+// @claude, and never when the author has kept it away from the AI. The
+// Action in the data repo applies the same test (wantsComment in run.mjs).
+export const MENTION = /[@＠]claude\b/i;
+
+export function wantsComment(entry) {
+  if (entry.aiComment === false) return false;
+  if (!String(entry.body || '').trim()) return false;
+  return MENTION.test(`${entry.title || ''}\n${entry.body}`);
+}
+
 // What the comment block under an entry should say.
-//   off      - the author asked for no comment
-//   empty    - nothing written yet, so nothing to comment on
+//   off      - no @claude, or the AI is not allowed to read this entry
 //   pending  - waiting for the Action
 //   ready    - a comment exists and matches the latest request
 export function commentState(entry, comment) {
-  if (entry.aiComment === false) return 'off';
-  if (!String(entry.body || '').trim()) return 'empty';
+  if (!wantsComment(entry)) return 'off';
   if (!comment) return 'pending';
   if ((comment.request ?? 0) < (entry.commentRequest ?? 0)) return 'pending';
   return 'ready';
@@ -141,7 +150,8 @@ function inline(escaped) {
   s = s
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/[@＠]claude\b/gi, '<span class="mention">$&</span>');
   s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => links[i]);
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[i]);
 }

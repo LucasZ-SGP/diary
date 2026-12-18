@@ -126,26 +126,28 @@ function demoApi() {
   const daysAgo = (k) => localDate(new Date(Date.now() - k * 86_400_000));
   const sample = [
     { date: daysAgo(9), title: '一个普通的周末', body: '早上去了趟菜市场，下午把积压的文件整理了一下。\n\n晚上看了部老电影，比记忆里的好看。', tags: ['生活'] },
-    { date: daysAgo(3), title: '工具在变', body: '这一年用的工具变化太快了。年初还在手动写的东西，现在描述一下就能做出来。\n\n- 好处：省下大把时间\n- 担心：自己的手艺会不会退化\n\n> 也许该担心的不是手艺，而是判断力。', tags: ['AI', '工作'] },
-    { date: today, title: '试写', body: '这是演示模式里的一篇日记。保存后几秒钟，下面会出现一段演示用的短评。', tags: ['演示'] },
+    { date: daysAgo(3), title: '工具在变', body: '这一年用的工具变化太快了。年初还在手动写的东西，现在描述一下就能做出来。\n\n- 好处：省下大把时间\n- 担心：自己的手艺会不会退化\n\n> 也许该担心的不是手艺，而是判断力。\n\n@claude 你觉得呢', tags: ['AI', '工作'] },
+    { date: today, title: '试写', body: '这是演示模式里的一篇日记。平时保存就只是保存；写了 @claude，几秒钟后下面会出现一段演示用的点评。', tags: ['演示'] },
   ].map((e, i) => ({ id: newId(e.date, Date.now() - i * 1000), aiComment: i !== 0, commentRequest: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...e }));
   const byMonth = {};
   for (const e of sample) (byMonth[monthOf(e.date)] ||= []).push(e);
   for (const [m, list] of Object.entries(byMonth)) put(`${ENTRIES_DIR}/${m}.json`, { schemaVersion: 1, month: m, entries: list.sort(compareEntries) });
   const c = sample[1];
   put(`${COMMENTS_DIR}/${monthOf(c.date)}.json`, { schemaVersion: 1, month: monthOf(c.date), comments: {
-    [c.id]: { text: '你把担心从"手艺"挪到了"判断力"，这一步挪得很准。工具越强，决定做什么、不做什么的那部分就越值钱。', model: 'demo', generatedAt: new Date().toISOString(), request: 0 },
+    [c.id]: { text: '年初还在手动写，年底就开始担心手艺了，这一年确实快。判断力这件事，工具暂时还替不了你。', model: 'demo', generatedAt: new Date().toISOString(), request: 0 },
   } });
 
+  const scheduled = new Set();
   function fakeComment(entry) {
     setTimeout(() => {
       const path = `${COMMENTS_DIR}/${monthOf(entry.date)}.json`;
       const cur = files.get(path)?.data || { schemaVersion: 1, month: monthOf(entry.date), comments: {} };
-      cur.comments[entry.id] = { text: `（演示短评）这篇写了 ${wordCount(entry.body)} 字。真正的短评由 GitHub Action 调用 Claude 生成。`, model: 'demo', generatedAt: new Date().toISOString(), request: entry.commentRequest || 0 };
+      cur.comments[entry.id] = { text: `（演示点评）这篇写了 ${wordCount(entry.body)} 字。真正的点评由数据仓库的 GitHub Action 调用 Claude，结合以前的日记生成。`, model: 'demo', generatedAt: new Date().toISOString(), request: entry.commentRequest || 0 };
       put(path, cur);
     }, 4000);
   }
 
+  scheduled.add(`${sample[2].id}:0`);
   fakeComment(sample[2]);
 
   return {
@@ -161,11 +163,10 @@ function demoApi() {
       if ((cur?.sha || null) !== (sha || null)) throw new ApiError('文件刚被其他设备改过。', 'conflict');
       put(path, data);
       if (path.startsWith(ENTRIES_DIR)) {
-        const before = new Map((cur?.data.entries || []).map((e) => [e.id, e]));
+        const comments = files.get(`${COMMENTS_DIR}/${monthOf(data.month + '-01')}.json`)?.data.comments || {};
         for (const e of data.entries) {
-          const old = before.get(e.id);
-          const changed = !old || old.commentRequest !== e.commentRequest || (!old.body && e.body);
-          if (changed && commentState(e, null) === 'pending') fakeComment(e);
+          const key = `${e.id}:${e.commentRequest || 0}`;
+          if (!scheduled.has(key) && commentState(e, comments[e.id]) === 'pending') { scheduled.add(key); fakeComment(e); }
         }
       }
       return files.get(path).sha;
@@ -290,16 +291,16 @@ function renderComment(entry, box, foot) {
     box.classList.add('pending');
     const since = Date.parse(entry.updatedAt || entry.createdAt || 0);
     box.textContent = Date.now() - since > LATE_MS
-      ? '短评还没出来。可能是 GitHub Action 没跑成功，去数据仓库的 Actions 页面看看。'
-      : '短评生成中，通常一两分钟…';
+      ? '点评还没出来。可能是 GitHub Action 没跑成功，去数据仓库的 Actions 页面看看。'
+      : 'Claude 在读，通常一两分钟…';
     return;
   }
 
   const stale = entry.updatedAt && comment.generatedAt && Date.parse(entry.updatedAt) > Date.parse(comment.generatedAt) + 60_000;
   box.innerHTML = `
-    <div class="comment-head"><span class="comment-label">AI 短评</span><span class="muted">${escapeHtml(fmtTime(comment.generatedAt))}</span></div>
+    <div class="comment-head"><span class="comment-label">Claude</span><span class="muted">${escapeHtml(fmtTime(comment.generatedAt))}</span></div>
     <div class="comment-body prose">${renderMarkdown(comment.text)}</div>
-    ${stale ? '<div class="comment-note muted">这段短评写于日记修改之前。</div>' : ''}`;
+    ${stale ? '<div class="comment-note muted">这段点评写于日记修改之前。</div>' : ''}`;
 }
 
 function renderEntry(entry) {
@@ -524,10 +525,10 @@ async function onDelete(entry) {
 async function onRecomment(entry) {
   const comment = state.comments[entry.id];
   const next = Math.max(entry.commentRequest || 0, comment?.request || 0) + 1;
-  setStatus('正在请求新的短评…');
+  setStatus('正在请求新的点评…');
   try {
     await saveEntry({ ...entry, commentRequest: next, updatedAt: new Date().toISOString() }, entry);
-    setStatus('已请求，一两分钟后会出现新的短评。', 'ok', 4000);
+    setStatus('已请求，一两分钟后会出现新的点评。', 'ok', 4000);
   } catch (e) {
     setStatus(`请求失败：${e.message}`, 'error');
   }

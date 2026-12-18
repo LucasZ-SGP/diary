@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- The page holds a token that can write to the private data repo, so it
+       loads nothing from anywhere but itself and talks only to the GitHub API. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1a17" media="(prefers-color-scheme: dark)">
+  <title>日记</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand">
+        <h1>日记</h1>
+        <p id="summary" class="muted"></p>
+      </div>
+      <nav class="top-actions">
+        <button id="btnRefresh" class="icon-btn" type="button" title="刷新" aria-label="刷新">↻</button>
+        <button id="btnSettings" class="icon-btn" type="button" title="设置" aria-label="设置">⚙</button>
+        <button id="btnNew" class="btn primary" type="button">写一篇</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="intro" class="intro" hidden>
+      <h2>这本日记是锁着的</h2>
+      <p>日记内容不在这个网站里，而是存放在一个私有仓库中。需要一个能访问那个仓库的 GitHub token 才能打开。</p>
+      <button id="btnIntroSetup" class="btn primary" type="button">填写 token</button>
+    </section>
+
+    <div id="toolbar" class="toolbar" hidden>
+      <input id="search" type="search" placeholder="搜索标题、正文、标签、短评" autocomplete="off">
+      <div id="tags" class="tag-row"></div>
+    </div>
+
+    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+    <div id="timeline" class="timeline"></div>
+  </main>
+
+  <dialog id="editor" class="sheet">
+    <form id="editorForm" method="dialog" novalidate>
+      <div class="sheet-head">
+        <h2 id="editorTitle">写日记</h2>
+        <button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>
+      </div>
+      <div class="field-row">
+        <label class="field small">
+          <span>日期</span>
+          <input id="fDate" type="date" required>
+        </label>
+        <label class="field grow">
+          <span>标题</span>
+          <input id="fTitle" type="text" maxlength="120" placeholder="可以不写" autocomplete="off">
+        </label>
+      </div>
+      <label class="field">
+        <span class="label-line">正文 <em id="fCount" class="muted"></em></span>
+        <textarea id="fBody" rows="14" placeholder="今天发生了什么？&#10;&#10;支持简单的 Markdown：**粗体**、*斜体*、- 列表、&gt; 引用、# 小标题"></textarea>
+      </label>
+      <label class="field">
+        <span>标签</span>
+        <input id="fTags" type="text" placeholder="用空格或逗号分隔，例如：移民 AI 工作" autocomplete="off">
+      </label>
+      <label class="check">
+        <input id="fAi" type="checkbox" checked>
+        <span>请 AI 写一段短评<small class="muted">（取消勾选的话，这篇不会发给 AI，也不会作为其他日记点评时的背景）</small></span>
+      </label>
+      <div class="sheet-foot">
+        <span id="editorHint" class="muted small-text">Ctrl / ⌘ + Enter 保存</span>
+        <div class="foot-actions">
+          <button type="button" class="btn" data-close>取消</button>
+          <button id="btnSave" type="submit" class="btn primary">保存</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" class="sheet narrow">
+    <form id="settingsForm" method="dialog" novalidate>
+      <div class="sheet-head">
+        <h2>设置</h2>
+        <button type="button" class="icon-btn" data-close aria-label="关闭">✕</button>
+      </div>
+      <label class="field">
+        <span>数据仓库</span>
+        <input id="cfgRepo" type="text" placeholder="owner/ledger-data" autocomplete="off" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>分支</span>
+        <input id="cfgBranch" type="text" placeholder="main" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>GitHub token</span>
+        <input id="cfgToken" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" required>
+      </label>
+      <p class="muted small-text">
+        用 fine-grained token：只勾选数据仓库，权限只给 <b>Contents: Read and write</b>。
+        token 只保存在这台设备的浏览器里，不会上传到任何地方。
+      </p>
+      <p id="settingsError" class="error small-text" hidden></p>
+      <div class="sheet-foot">
+        <button id="btnForget" type="button" class="btn danger-text">在这台设备上退出</button>
+        <div class="foot-actions">
+          <button type="button" class="btn" data-close>取消</button>
+          <button type="submit" class="btn primary">保存并连接</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="entryTpl">
+    <article class="entry">
+      <header class="entry-head">
+        <div class="entry-date"></div>
+        <h2 class="entry-title"></h2>
+      </header>
+      <div class="entry-body prose"></div>
+      <div class="entry-tags"></div>
+      <div class="entry-comment"></div>
+      <footer class="entry-foot">
+        <span class="entry-meta muted"></span>
+        <span class="entry-actions">
+          <button type="button" class="link-btn" data-act="recomment" hidden>重新点评</button>
+          <button type="button" class="link-btn" data-act="edit">编辑</button>
+          <button type="button" class="link-btn danger-text" data-act="delete">删除</button>
+        </span>
+      </footer>
+    </article>
+  </template>
+</body>
+</html>

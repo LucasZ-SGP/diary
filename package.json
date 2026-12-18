@@ -1,0 +1,9 @@
+{
+  "name": "diary",
+  "private": true,
+  "type": "module",
+  "description": "Static diary front end; no build step, no dependencies.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

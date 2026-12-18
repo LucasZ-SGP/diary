@@ -1,0 +1,22 @@
+name: Test
+
+# The site has no build step: GitHub Pages serves the files on main as they
+# are. This only checks that the pure helpers in lib.js still behave.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
